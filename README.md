@@ -1,146 +1,130 @@
-# py-xtream-codes
-Python module to interact with Xtream-Codes IPTV servers
+# xtream-client
 
-https://forum.xtream-codes.com/topic/3511-how-to-player-api-v2/
+Python 3 client for the [Xtream Codes player API](https://forum.xtream-codes.com/topic/3511-how-to-player-api-v2/). Includes scripts to inspect provider accounts and compare channel lists across sources.
 
-## Initialize:
+Forked from [chazlarson/py-xtream-codes](https://github.com/chazlarson/py-xtream-codes).
+
+---
+
+## Setup
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env
+# edit .env with your credentials
+```
+
+---
+
+## Configuration
+
+All credentials live in `.env`. Each provider is a named prefix — define as many as you need.
+
+```env
+PROVIDER_SERVER=http://your-provider.example.com
+PROVIDER_USERNAME=your_username
+PROVIDER_PASSWORD=your_password
+PROVIDER_NAME=My Provider       # optional display label, defaults to prefix
+
+LOCAL_SERVER=http://local-server.example.com
+LOCAL_USERNAME=your_username
+LOCAL_PASSWORD=your_password
+```
+
+Each prefix must have `_SERVER`, `_USERNAME`, and `_PASSWORD`. `_NAME` is optional and used as a display label.
+
+See `.env.example` for a full template.
+
+---
+
+## Scripts
+
+### `provider_test.py`
+
+Connects to a provider, prints a compact summary to the terminal, and writes detailed stream listings to `data/`.
+
+```bash
+python provider_test.py <PREFIX> [options]
+python provider_test.py              # defaults to PROVIDER prefix
+```
+
+**Options**
+
+| Flag | Description |
+|---|---|
+| `--no-live` | Skip fetching live streams |
+| `--no-vod` | Skip fetching VOD |
+| `--no-series` | Skip fetching series |
+| `--no-write` | Skip writing JSON files (markdown files still written) |
+
+**Output**
+
+Terminal shows a single-screen summary: account status, server info, and stream counts by type.
+
+The following files are written to `data/`, prefixed with the provider name:
+
+| File | Contents |
+|---|---|
+| `{name}-RESULT.md` | Account, server, and content count summary |
+| `{name}-live.md` | Live streams grouped by category, with EPG channel ID and DVR flag |
+| `{name}-vod.md` | VOD titles grouped by category, with year and rating |
+| `{name}-series.md` | Series titles grouped by category |
+| `{name}-*.json` | Raw API responses for each content type |
+
+---
+
+### `compare_sources.py`
+
+Connects to two named sources and compares their live channel lists.
+
+```bash
+python compare_sources.py <PREFIX1> <PREFIX2>
+```
+
+**Output**
+
+Terminal shows a single-screen summary: channel counts, unique vs duplicate breakdown, and overlap between the two sources.
+
+Full channel lists (channels only in each source, top duplicates) are written to `data/{name1}-vs-{name2}-RESULT.md`.
+
+---
+
+## API module
+
+`xtream.py` exports `XtreamClient`. Instantiate it with credentials:
 
 ```python
-import xtream
+from xtream import XtreamClient
 
-x = xtream
+client = XtreamClient(
+    server="http://your-provider.example.com",
+    username="user",
+    password="pass",
+)
 
-# Iris
-x.server   = config.provider['server']
-x.username = config.provider['username']
-x.password = config.provider['password']
+client.authenticate()
 
-r = x.authenticate()
+categories = client.categories(XtreamClient.LIVE).json()
+streams = client.streams(XtreamClient.LIVE).json()
+streams_by_cat = client.streams_by_category(XtreamClient.LIVE, category_id).json()
+
+vod_info = client.vod_info(stream_id).json()
+series_info = client.series_info(series_id).json()
+
+epg = client.live_epg(stream_id).json()
+epg_limited = client.live_epg(stream_id, limit=24).json()
+full_epg = client.all_epg().json()
 ```
 
-## Authentication
+Stream types: `XtreamClient.LIVE`, `XtreamClient.VOD`, `XtreamClient.SERIES`
 
-```python
-r = x.authenticate()
+Stream URL formats (built manually — not returned by the API):
 
-data = r.json() 
 ```
-returns:
-```json
-{  
-   "user_info":{  
-      "username":"11111111",
-      "password":"22222222",
-      "message":"Welcome back my friends",
-      "auth":1,
-      "status":"Active",
-      "exp_date":"1558621852",
-      "is_trial":"0",
-      "active_cons":"0",
-      "created_at":"1542987052",
-      "max_connections":"2",
-      "allowed_output_formats":[  
-         "m3u8",
-         "ts",
-         "rtmp"
-      ]
-   },
-   "server_info":{  
-      "url":"111.222.333.444",
-      "port":"83",
-      "https_port":"85",
-      "server_protocol":"http",
-      "rtmp_port":"84",
-      "timezone":"Europe\/London",
-      "timestamp_now":1545170300,
-      "time_now":"2018-12-18 21:58:20"
-   }
-}
+Live:   http(s)://domain:port/live/username/password/{stream_id}.{ext}
+VOD:    http(s)://domain:port/movie/username/password/{stream_id}.{ext}
+Series: http(s)://domain:port/series/username/password/{stream_id}.{ext}
 ```
-## Streams
-
-Three types of streams:
-```python
-liveType = "Live"
-vodType = "VOD"
-seriesType = "Series"
-```
-
-## Stream Categories
-
-```python
-r = x.categories(x.liveType)
-live_category_data = r.json()
-
-r = x.categories(x.vodType)
-vod_category_data = r.json() 
-
-r = x.categories(x.seriesType)
-series_category_data = r.json() 
-```
-
-## Streams
-```python
-r = x.streams(x.liveType)
-live_stream_data = r.json()
-
-r = x.streams(x.vodType)
-vod_stream_data = r.json()
-
-r = x.streams(x.seriesType)
-series_stream_data = r.json()
-```
-
-## Streams by Category
-```python
-r = x.streamsByCategory(x.liveType, live_category_data[0]['category_id'])
-live_stream_data = r.json()
-
-r = x.streamsByCategory(x.vodType, vod_category_data[0]['category_id'])
-vod_stream_data = r.json()
-
-r = x.streamsByCategory(x.seriesType, series_category_data[0]['category_id'])
-series_stream_data = r.json()
-```
-
-## Series Info
-```python
-r = x.Series_info_by_ID(series_stream_data[0]['id'])
-series_info_data = r.json()
-```
-
-## GET VOD Info
-```python
-r = x.VOD_info_by_ID(vod_stream_data[0]['num'])
-vod_info_data = r.json()
-```
-
-## GET short_epg for LIVE Streams (same as stalker portal, prints the next X EPG that will play soon)
-"Limit" is count of EPG listings wanted
-```python
-r = x.live_epg_by_stream(live_stream_data[0]['stream_id'])
-live_epg_data = r.json()
-
-r = x.live_epg_by_stream_and_limit(live_stream_data[0]['stream_id'], 24)
-live_epg_data = r.json()
-```
-
-##  GET ALL EPG for LIVE Streams (same as stalker portal, but it will print all epg listings regardless of the day)
-```python
-r = x.all_live_epg_by_stream(live_stream_data[0]['stream_id'])
-live_epg_data = r.json()
-```
-
-## Full EPG List for all Streams
-```python
-r = x.all_epg()
-live_epg_data = r.json()
-```
-
-# Quickstart
-
-1. Clone the repo locally
-1. `pip install requests`
-1. Copy `config.py.example` to `config.py`.
-1. edit `config.py` as required
-1. run `python xtream-testing.py`
