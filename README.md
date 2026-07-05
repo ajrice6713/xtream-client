@@ -1,6 +1,6 @@
 # xtream-client
 
-Python 3 client for the [Xtream Codes player API](https://forum.xtream-codes.com/topic/3511-how-to-player-api-v2/). Includes scripts to inspect provider accounts and compare channel lists across sources.
+Python 3 client for the [Xtream Codes player API](https://forum.xtream-codes.com/topic/3511-how-to-player-api-v2/). Returns typed [Pydantic](https://docs.pydantic.dev/) models instead of raw JSON.
 
 Forked from [chazlarson/py-xtream-codes](https://github.com/chazlarson/py-xtream-codes).
 
@@ -19,82 +19,7 @@ cp .env.example .env
 
 ---
 
-## Configuration
-
-All credentials live in `.env`. Each provider is a named prefix — define as many as you need.
-
-```env
-PROVIDER_SERVER=http://your-provider.example.com
-PROVIDER_USERNAME=your_username
-PROVIDER_PASSWORD=your_password
-PROVIDER_NAME=My Provider       # optional display label, defaults to prefix
-
-LOCAL_SERVER=http://local-server.example.com
-LOCAL_USERNAME=your_username
-LOCAL_PASSWORD=your_password
-```
-
-Each prefix must have `_SERVER`, `_USERNAME`, and `_PASSWORD`. `_NAME` is optional and used as a display label.
-
-See `.env.example` for a full template.
-
----
-
-## Scripts
-
-### `provider_test.py`
-
-Connects to a provider, prints a compact summary to the terminal, and writes detailed stream listings to `data/`.
-
-```bash
-python provider_test.py <PREFIX> [options]
-python provider_test.py              # defaults to PROVIDER prefix
-```
-
-**Options**
-
-| Flag | Description |
-|---|---|
-| `--no-live` | Skip fetching live streams |
-| `--no-vod` | Skip fetching VOD |
-| `--no-series` | Skip fetching series |
-| `--no-write` | Skip writing JSON files (markdown files still written) |
-
-**Output**
-
-Terminal shows a single-screen summary: account status, server info, and stream counts by type.
-
-The following files are written to `data/`, prefixed with the provider name:
-
-| File | Contents |
-|---|---|
-| `{name}-RESULT.md` | Account, server, and content count summary |
-| `{name}-live.md` | Live streams grouped by category, with EPG channel ID and DVR flag |
-| `{name}-vod.md` | VOD titles grouped by category, with year and rating |
-| `{name}-series.md` | Series titles grouped by category |
-| `{name}-*.json` | Raw API responses for each content type |
-
----
-
-### `compare_sources.py`
-
-Connects to two named sources and compares their live channel lists.
-
-```bash
-python compare_sources.py <PREFIX1> <PREFIX2>
-```
-
-**Output**
-
-Terminal shows a single-screen summary: channel counts, unique vs duplicate breakdown, and overlap between the two sources.
-
-Full channel lists (channels only in each source, top duplicates) are written to `data/{name1}-vs-{name2}-RESULT.md`.
-
----
-
-## API module
-
-`xtream.py` exports `XtreamClient`. Instantiate it with credentials:
+## Usage
 
 ```python
 from xtream import XtreamClient
@@ -105,26 +30,93 @@ client = XtreamClient(
     password="pass",
 )
 
-client.authenticate()
+auth = client.authenticate()
+print(auth.user_info.status)       # "Active"
+print(auth.server_info.timezone)   # "UTC"
 
-categories = client.categories(XtreamClient.LIVE).json()
-streams = client.streams(XtreamClient.LIVE).json()
-streams_by_cat = client.streams_by_category(XtreamClient.LIVE, category_id).json()
+categories = client.live_categories()   # list[Category]
+streams = client.live_streams()         # list[LiveStream]
 
-vod_info = client.vod_info(stream_id).json()
-series_info = client.series_info(series_id).json()
+# Filter by category
+news = client.live_streams(category_id="42")
 
-epg = client.live_epg(stream_id).json()
-epg_limited = client.live_epg(stream_id, limit=24).json()
-full_epg = client.all_epg().json()
+vod = client.vod_streams()             # list[VodStream]
+series = client.series()               # list[SeriesEntry]
+
+detail = client.vod_info(stream_id)    # VodResponse
+info = client.series_info(series_id)   # SeriesResponse
+
+epg = client.live_epg(stream_id)               # EpgListing
+epg24 = client.live_epg(stream_id, limit=24)   # EpgListing
+xmltv = client.all_epg()                        # requests.Response (XMLTV XML)
 ```
 
-Stream types: `XtreamClient.LIVE`, `XtreamClient.VOD`, `XtreamClient.SERIES`
+All models are defined in `models/` and importable from `models`:
 
-Stream URL formats (built manually — not returned by the API):
+```python
+from models import AuthResponse, Category, LiveStream, VodStream, SeriesEntry
+from models import VodResponse, SeriesResponse, EpgListing, EpgEntry
+```
+
+Stream URL format (constructed manually — not returned by the API):
 
 ```
 Live:   http(s)://domain:port/live/username/password/{stream_id}.{ext}
 VOD:    http(s)://domain:port/movie/username/password/{stream_id}.{ext}
 Series: http(s)://domain:port/series/username/password/{stream_id}.{ext}
 ```
+
+---
+
+## Examples
+
+Two scripts in `examples/` show real usage. Both read credentials from `.env` using a named prefix.
+
+### `examples/provider_test.py`
+
+Connects to a provider, prints a compact terminal summary, and writes detailed stream listings to `data/`.
+
+```bash
+cd examples
+python provider_test.py <PREFIX> [options]
+python provider_test.py              # defaults to PROVIDER prefix
+```
+
+| Flag | Description |
+|---|---|
+| `--no-live` | Skip fetching live streams |
+| `--no-vod` | Skip fetching VOD |
+| `--no-series` | Skip fetching series |
+| `--no-write` | Skip writing JSON files |
+
+Writes to `data/` (prefixed with provider name): `{name}-RESULT.md`, `{name}-live.md`, `{name}-vod.md`, `{name}-series.md`, and raw JSON files per content type.
+
+### `examples/compare_sources.py`
+
+Compares live channel lists between two providers.
+
+```bash
+cd examples
+python compare_sources.py <PREFIX1> <PREFIX2>
+```
+
+Prints a compact terminal summary. Full channel overlap and duplicate lists go to `data/{name1}-vs-{name2}-RESULT.md`.
+
+---
+
+## Configuration
+
+Credentials live in `.env` using named prefixes:
+
+```env
+PROVIDER_SERVER=http://your-provider.example.com
+PROVIDER_USERNAME=your_username
+PROVIDER_PASSWORD=your_password
+PROVIDER_NAME=My Provider       # optional display label
+
+LOCAL_SERVER=http://local-server.example.com
+LOCAL_USERNAME=your_username
+LOCAL_PASSWORD=your_password
+```
+
+See `.env.example` for a full template. Never commit `.env`.
